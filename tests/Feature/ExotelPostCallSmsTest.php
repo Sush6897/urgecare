@@ -45,7 +45,7 @@ class ExotelPostCallSmsTest extends TestCase
         $this->postCallback($id, 'completed');
 
         Http::assertSentCount(4);
-        $this->assertSms('1707177364516989149', '919876543211', '8149801662');
+        $this->assertSms('1707177364516989149', '917888021021', '8149801662');
         $this->assertSms('1707177738048468288', '919876543210', '7888021021 https://urgecare.in/');
         $this->assertSms('1707168475359519031', '919876543211', '18.52040, 73.85670');
         $this->assertSame(CallLog::STATUS_COMPLETED, CallLog::findOrFail($id)->status);

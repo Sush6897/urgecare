@@ -352,7 +352,7 @@ class ExotelService
 
             $this->recordEnquiry($callLog, $callSid, 'completed');
 
-            $this->sendPostCallSms($callLog, $dialedTo);
+            $this->sendUrgecareSms($callLog);
             $this->sendSms(
                 $callLog,
                 $callLog->from_number,
@@ -416,8 +416,7 @@ class ExotelService
             'attempts' => $attempts,
         ]);
 
-        // Send Missed Call ALERT to fallback number 7888021021 (as per previous logic)
-        $this->sendPostCallSms($callLog, '917888021021');
+        $this->sendUrgecareSms($callLog);
     }
 
     private function isNonTerminal(string $status): bool
@@ -473,12 +472,8 @@ class ExotelService
         }
     }
 
-    private function sendPostCallSms(CallLog $callLog, ?string $to): void
+    private function sendUrgecareSms(CallLog $callLog): void
     {
-        if (!$to) {
-            return;
-        }
-
         $hospital = Hospital::find($callLog->hospital_id);
         $hospitalName = $hospital ? $hospital->hospital_name : 'Hospital';
         $patientName = $callLog->patient_name ?? 'Patient';
@@ -486,7 +481,7 @@ class ExotelService
         $helpline = '8149801662';
         $body = "You just spoke with {$patientName} {$patientContact} for {$hospitalName} ambulance help. For more assistance call Team Urge Care {$helpline}";
 
-        $this->sendSms($callLog, $to, $body, '1707177364516989149');
+        $this->sendSms($callLog, '917888021021', $body, '1707177364516989149');
     }
 
     private function sendSms(CallLog $callLog, ?string $to, string $body, string $templateId): void
