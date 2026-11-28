@@ -23,6 +23,7 @@ class CallLog extends Model
         'attempts',
         'hospital_id',
         'patient_name',
+        'patient_location',
     ];
 
     protected $casts = [

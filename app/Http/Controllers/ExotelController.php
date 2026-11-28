@@ -31,6 +31,7 @@ class ExotelController extends Controller
             'numbers' => 'required|array|min:1',
             'numbers.*' => 'required|string|max:32',
             'patient_name' => 'sometimes|nullable|string|max:255',
+            'patient_location' => 'sometimes|nullable|string|max:30',
             'hospital_id' => 'sometimes|nullable|integer|exists:hospitals,id',
         ]);
 
@@ -38,7 +39,8 @@ class ExotelController extends Controller
             $validated['from'],
             $validated['numbers'],
             $validated['patient_name'] ?? null,
-            isset($validated['hospital_id']) ? (int) $validated['hospital_id'] : null
+            isset($validated['hospital_id']) ? (int) $validated['hospital_id'] : null,
+            $validated['patient_location'] ?? null
         );
 
         return response()->json([

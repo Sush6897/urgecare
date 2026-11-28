@@ -677,12 +677,20 @@ BACKUP: ORIGINAL SLOW IMPLEMENTATION (Multiple Google Geocoding calls)
             return back()->with('error', 'No contact numbers found');
         }
 
+        $latitude = $request->session()->get('latitude');
+        $longitude = $request->session()->get('longitude');
+        $patientLocation = is_numeric($latitude) && is_numeric($longitude)
+            && abs((float) $latitude) <= 90 && abs((float) $longitude) <= 180
+            ? sprintf('%.5F, %.5F', $latitude, $longitude)
+            : null;
+
         try {
             $callLog = $exotel->createLogAndStartDial(
                 (string) $request->contact,
                 $numbers,
                 $request->patient_name,
-                (int) $hospital->id
+                (int) $hospital->id,
+                $patientLocation
             );
         } catch (\InvalidArgumentException $e) {
             return back()->with('error', $e->getMessage());

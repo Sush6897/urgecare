@@ -36,6 +36,7 @@ return [
         'api_key' => env('EXOTEL_API_KEY'),
         'api_token' => env('EXOTEL_API_TOKEN'),
         'caller_id' => env('EXOTEL_CALLER_ID'),
+        'status_callback_url' => env('EXOTEL_STATUS_CALLBACK_URL'),
         // Required for leg-level Status + Legs[] in callbacks (see Exotel StatusCallback docs).
         'status_callback_events' => env('EXOTEL_STATUS_CALLBACK_EVENTS', 'terminal'),
         'status_callback_content_type' => env('EXOTEL_STATUS_CALLBACK_CONTENT_TYPE', 'application/json'),

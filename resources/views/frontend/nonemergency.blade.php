@@ -70,7 +70,7 @@
                     <i class="fas fa-tag mr-1"></i> Price: ₹<span id="modal-hospital-price"></span>
                 </span>
             </div>
-            <form method="post" action="{{route('call')}}">
+            <form method="post" action="{{ route('call', [], false) }}">
               @csrf
               <input type="hidden" class="form-control" id="hospital_id" name="hospital_id" value="" placeholder="Enter patient name">
               <div class="form-group">

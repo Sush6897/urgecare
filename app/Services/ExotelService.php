@@ -55,7 +55,8 @@ class ExotelService
         string $from,
         array $numbers,
         ?string $patientName = null,
-        ?int $hospitalId = null
+        ?int $hospitalId = null,
+        ?string $patientLocation = null
     ): CallLog {
         $numbers = array_values(array_unique(array_filter(array_map('trim', $numbers))));
         if ($numbers === []) {
@@ -71,6 +72,7 @@ class ExotelService
             'attempts' => [],
             'patient_name' => $patientName,
             'hospital_id' => $hospitalId,
+            'patient_location' => $patientLocation,
         ]);
 
         $sid = $this->placeCall($callLog, 0);
@@ -116,7 +118,7 @@ class ExotelService
             'From' => $from,
             'To' => $to,
             'CallerId' => $this->callerId,
-            'StatusCallback' => route('exotel.callback'),
+            'StatusCallback' => config('services.exotel.status_callback_url') ?: route('exotel.callback'),
             'CustomField' => (string) $callLogId,
             'Record' => 'true',
             'RecordingChannels' => 'single',
@@ -134,6 +136,22 @@ class ExotelService
             $payload['StatusCallbackContentType'] = $contentType;
         }
 
+        $callbackUrl = parse_url($payload['StatusCallback']);
+        $callbackHost = $callbackUrl['host'] ?? null;
+        $callbackContext = [
+            'call_log_id' => $callLogId,
+            'callback_scheme' => $callbackUrl['scheme'] ?? null,
+            'callback_host' => $callbackHost,
+            'callback_port' => $callbackUrl['port'] ?? null,
+            'callback_path' => $callbackUrl['path'] ?? null,
+            'callback_event' => $events,
+        ];
+        if (in_array($callbackHost, ['localhost', '127.0.0.1', '[::1]'], true)) {
+            $this->smsLog()->warning('Exotel cannot reach a loopback callback URL', $callbackContext);
+        } else {
+            $this->smsLog()->info('Call callback configured', $callbackContext);
+        }
+
         $response = Http::withBasicAuth($this->apiKey, $this->apiToken)
             ->asForm()
             ->post($url, $payload);
@@ -144,6 +162,7 @@ class ExotelService
 
         $data = $response->json();
         $sid = $data['Call']['Sid'] ?? null;
+        $this->smsLog()->info('Exotel accepted call request', ['call_log_id' => $callLogId, 'call_sid' => $sid]);
 
         return ['ok' => true, 'call_sid' => $sid, 'raw' => $data];
     }
@@ -167,6 +186,14 @@ class ExotelService
             $callLog = CallLog::where('call_sid', $callSid)->first();
         }
 
+        $status = $this->resolveStatus($request);
+        $this->smsLog()->info('Exotel call callback received', [
+            'call_log_id' => $callLog?->id,
+            'call_sid' => $callSid,
+            'exotel_status' => $status,
+            'call_log_status' => $callLog?->status,
+        ]);
+
         if (! $callLog) {
             $this->exotelLog()->warning('Exotel callback: CallLog not found', $request->all());
 
@@ -177,7 +204,6 @@ class ExotelService
             return;
         }
 
-        $status = $this->resolveStatus($request);
         if ($status === null || $status === '') {
             $this->exotelLog()->info('Exotel callback: no status yet', $request->all());
 
@@ -191,7 +217,7 @@ class ExotelService
             && $callLog->call_sid
             && $callSid !== $callLog->call_sid
         ) {
-            $this->exotelLog()->info('Exotel callback: ignoring stale CallSid', [
+            $this->smsLog()->info('Ignoring stale call callback', [
                 'call_log_id' => $callLog->id,
                 'expected' => $callLog->call_sid,
                 'got' => $callSid,
@@ -301,15 +327,46 @@ class ExotelService
         ];
 
         if (in_array($status, self::TERMINAL_SUCCESS, true)) {
-            $callLog->update([
-                'status' => CallLog::STATUS_COMPLETED,
-                'last_exotel_status' => $status,
-                'attempts' => $attempts,
+            $completed = CallLog::whereKey($callLog->id)
+                ->where('status', CallLog::STATUS_IN_PROGRESS)
+                ->where('current_index', $idx)
+                ->update([
+                    'status' => CallLog::STATUS_COMPLETED,
+                    'last_exotel_status' => $status,
+                    'attempts' => json_encode($attempts, JSON_THROW_ON_ERROR),
+                ]);
+
+            if (! $completed) {
+                $this->smsLog()->info('Call completion already processed or dial target changed', [
+                    'call_log_id' => $callLog->id,
+                    'call_sid' => $callSid,
+                ]);
+
+                return;
+            }
+
+            $this->smsLog()->info('Call completed; preparing post-call SMS', [
+                'call_log_id' => $callLog->id,
+                'call_sid' => $callSid,
             ]);
 
             $this->recordEnquiry($callLog, $callSid, 'completed');
 
             $this->sendPostCallSms($callLog, $dialedTo);
+            $this->sendSms(
+                $callLog,
+                $callLog->from_number,
+                'Thanks for Contacting Urgecare Ambulance Services.Pls share your location on whats app No. 7888021021 for further assitance .Team Urgecare ,Helpline No .7888021021 https://urgecare.in/',
+                '1707177738048468288'
+            );
+
+            $patientLocation = $callLog->patient_location ?? 'Location unavailable';
+            $this->sendSms(
+                $callLog,
+                $dialedTo,
+                "You just spoke with {$callLog->from_number} for ambulance help. For more assistance call {$patientLocation} Team –Urgecare",
+                '1707168475359519031'
+            );
 
             return;
         }
@@ -427,14 +484,28 @@ class ExotelService
         $patientName = $callLog->patient_name ?? 'Patient';
         $patientContact = $callLog->from_number ?? '';
         $helpline = '8149801662';
+        $body = "You just spoke with {$patientName} {$patientContact} for {$hospitalName} ambulance help. For more assistance call Team Urge Care {$helpline}";
 
-        // Normalize phone number for SMS
-        $cleanTo = ltrim(preg_replace('/\D/', '', $to), '0');
+        $this->sendSms($callLog, $to, $body, '1707177364516989149');
+    }
+
+    private function sendSms(CallLog $callLog, ?string $to, string $body, string $templateId): void
+    {
+        $context = ['call_log_id' => $callLog->id, 'template_id' => $templateId];
+
+        $cleanTo = ltrim(preg_replace('/\D/', '', $to ?? ''), '0');
+        if ($cleanTo === '') {
+            $this->smsLog()->warning('Post-call SMS skipped: missing recipient', $context);
+
+            return;
+        }
+
         if (strlen($cleanTo) === 10) {
             $cleanTo = '91' . $cleanTo;
         }
 
-        $body = "You just spoke with {$patientName} {$patientContact} for {$hospitalName} ambulance help. For more assistance call Team Urge Care {$helpline}";
+        $context['recipient_last_four'] = substr($cleanTo, -4);
+        $this->smsLog()->info('Submitting post-call SMS to Exotel', $context);
 
         try {
             $url = "https://api.exotel.com/v1/Accounts/{$this->accountSid}/Sms/send.json";
@@ -445,28 +516,31 @@ class ExotelService
                     'From' => 'URGKER',
                     'To' => $cleanTo,
                     'Body' => $body,
-                    'DltTemplateId' => '1707177364516989149',
+                    'DltTemplateId' => $templateId,
                     'DltEntityId' => '1701164398108412688',
                     'SmsType' => 'transactional',
                 ]);
 
-            if ($response->successful()) {
-                $this->exotelLog()->info("Post-call SMS sent to {$cleanTo}", [
-                    'call_log_id' => $callLog->id,
-                    'response' => $response->json()
-                ]);
-            } else {
-                $this->exotelLog()->error("Failed to send post-call SMS to {$cleanTo}", [
-                    'call_log_id' => $callLog->id,
-                    'status' => $response->status(),
-                    'body' => $response->body()
-                ]);
-            }
+            $context += [
+                'http_status' => $response->status(),
+                'sms_sid' => $response->json('SMSMessage.Sid'),
+                'sms_status' => $response->json('SMSMessage.Status'),
+                'detailed_status_code' => $response->json('SMSMessage.DetailedStatusCode'),
+                'error_code' => $response->json('RestException.Code') ?? $response->json('code'),
+            ];
+            $this->smsLog()->log(
+                $response->successful() ? 'info' : 'error',
+                $response->successful() ? 'Exotel accepted SMS request' : 'Exotel rejected SMS request',
+                $context
+            );
         } catch (\Exception $e) {
-            $this->exotelLog()->error("Post-call SMS Exception: " . $e->getMessage(), [
-                'call_log_id' => $callLog->id
-            ]);
+            $this->smsLog()->error('Post-call SMS request failed', $context + ['exception' => $e::class]);
         }
+    }
+
+    private function smsLog(): LoggerInterface
+    {
+        return Log::channel('sms');
     }
 
     private function exotelLog(): LoggerInterface
