@@ -3,6 +3,7 @@
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\AdminController;
+use App\Http\Controllers\AuthController;
 
 
 /*
@@ -15,6 +16,9 @@ use App\Http\Controllers\AdminController;
 | is assigned the "api" middleware group. Enjoy building your API!
 |
 */
+
+Route::post('/admin/login', [AuthController::class, 'apiLogin'])->middleware('throttle:5,1,admin-login');
+Route::post('/admin/logout', [AuthController::class, 'apiLogout'])->middleware('auth:sanctum');
 
 Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
     return $request->user();

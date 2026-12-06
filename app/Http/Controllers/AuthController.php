@@ -8,12 +8,14 @@ use App\Models\Hospital;
 use App\Models\Partner;
 use App\Models\User;
 use Illuminate\Auth\Events\Attempting;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Mail;
+use Laravel\Sanctum\PersonalAccessToken;
 use PDO;
 
 class AuthController extends Controller
@@ -111,6 +113,39 @@ class AuthController extends Controller
         }else{
             return back()->with('error', 'Credentials Not Found');
         }
+    }
+
+    public function apiLogin(Request $request): JsonResponse
+    {
+        $credentials = $request->validate([
+            'email' => 'required|string|email|max:255',
+            'password' => 'required|string',
+        ]);
+
+        $admin = User::where('email', $credentials['email'])->first();
+
+        if (!$admin || !Hash::check($credentials['password'], $admin->password)) {
+            return response()->json(['message' => 'Invalid credentials.'], 401);
+        }
+
+        return response()->json([
+            'token_type' => 'Bearer',
+            'token' => $admin->createToken('admin-api', ['admin'], now()->addDay())->plainTextToken,
+            'user' => $admin->only(['id', 'name', 'email']),
+        ])->header('Cache-Control', 'no-store');
+    }
+
+    public function apiLogout(Request $request): JsonResponse
+    {
+        $token = $request->user()->currentAccessToken();
+
+        if (!$token instanceof PersonalAccessToken || !$token->can('admin')) {
+            return response()->json(['message' => 'An admin API token is required.'], 403);
+        }
+
+        $token->delete();
+
+        return response()->json(['message' => 'Logged out successfully.']);
     }
 
     public function logout(Request $request)
