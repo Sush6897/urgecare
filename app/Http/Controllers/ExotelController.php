@@ -14,6 +14,8 @@ use Illuminate\Http\Request;
  *   "from": "09850382748",
  *   "numbers": ["07757911857", "09812345678"],
  *   "patient_name": "Optional name",
+ *   "latitude": 18.5204,
+ *   "longitude": 73.8567,
  *   "hospital_id": 1
  * }
  * </pre>
@@ -32,15 +34,22 @@ class ExotelController extends Controller
             'numbers.*' => 'required|string|max:32',
             'patient_name' => 'sometimes|nullable|string|max:255',
             'patient_location' => 'sometimes|nullable|string|max:30',
+            'latitude' => 'required_with:longitude|nullable|numeric|between:-90,90',
+            'longitude' => 'required_with:latitude|nullable|numeric|between:-180,180',
             'hospital_id' => 'sometimes|nullable|integer|exists:hospitals,id',
         ]);
+
+        $patientLocation = $validated['patient_location'] ?? null;
+        if (isset($validated['latitude'], $validated['longitude'])) {
+            $patientLocation = sprintf('%.8F,%.8F', $validated['latitude'], $validated['longitude']);
+        }
 
         $callLog = $this->exotel->createLogAndStartDial(
             $validated['from'],
             $validated['numbers'],
             $validated['patient_name'] ?? null,
             isset($validated['hospital_id']) ? (int) $validated['hospital_id'] : null,
-            $validated['patient_location'] ?? null
+            $patientLocation
         );
 
         return response()->json([

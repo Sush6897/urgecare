@@ -47,7 +47,7 @@ class ExotelPostCallSmsTest extends TestCase
         Http::assertSentCount(4);
         $this->assertSms('1707177364516989149', '917888021021', '8149801662');
         $this->assertSms('1707177738048468288', '919876543210', '7888021021 https://urgecare.in/');
-        $this->assertSms('1707168475359519031', '919876543211', '18.52040, 73.85670');
+        $this->assertSms('1707168475359519031', '919876543211', 'You just spoke with 9876543210 for ambulance help. For more assistance call https://www.google.com/maps/search/?api=1&query=18.52040%2C73.85670 Team –Urgecare');
         $this->assertSame(CallLog::STATUS_COMPLETED, CallLog::findOrFail($id)->status);
     }
 
@@ -59,14 +59,23 @@ class ExotelPostCallSmsTest extends TestCase
         $this->assertSms('1707177364516989149', '917888021021', '8149801662');
     }
 
-    private function startCall(): int
+    public function test_completed_call_uses_separate_coordinates_when_provided(): void
+    {
+        $id = $this->startCall(['latitude' => 0, 'longitude' => -73.8567]);
+
+        $this->postCallback($id, 'completed');
+
+        $this->assertSms('1707168475359519031', '919876543211', 'https://www.google.com/maps/search/?api=1&query=0.00000000%2C-73.85670000');
+    }
+
+    private function startCall(array $overrides = []): int
     {
         return $this->postJson(route('exotel.initiate'), [
             'from' => '9876543210',
             'numbers' => ['9876543211'],
             'patient_name' => 'Test Patient',
             'patient_location' => '18.52040, 73.85670',
-        ])->assertCreated()->json('call_log_id');
+        ] + $overrides)->assertCreated()->json('call_log_id');
     }
 
     private function postCallback(int $id, string $status): void

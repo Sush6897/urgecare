@@ -360,7 +360,7 @@ class ExotelService
                 '1707177738048468288'
             );
 
-            $patientLocation = $callLog->patient_location ?? 'Location unavailable';
+            $patientLocation = $this->formatPatientLocationForSms($callLog->patient_location);
             $this->sendSms(
                 $callLog,
                 $dialedTo,
@@ -482,6 +482,22 @@ class ExotelService
         $body = "You just spoke with {$patientName} {$patientContact} for {$hospitalName} ambulance help. For more assistance call Team Urge Care {$helpline}";
 
         $this->sendSms($callLog, '917888021021', $body, '1707177364516989149');
+    }
+
+    private function formatPatientLocationForSms(?string $location): string
+    {
+        if ($location === null) {
+            return 'Location unavailable';
+        }
+
+        if (preg_match('/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/D', $location, $coordinates)
+            && abs((float) $coordinates[1]) <= 90
+            && abs((float) $coordinates[2]) <= 180) {
+            return 'https://www.google.com/maps/search/?api=1&query='
+                .rawurlencode($coordinates[1].','.$coordinates[2]);
+        }
+
+        return $location;
     }
 
     private function sendSms(CallLog $callLog, ?string $to, string $body, string $templateId): void
